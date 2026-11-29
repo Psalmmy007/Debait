@@ -8,7 +8,7 @@
 
 - **Branch:** `integration/resolve-pr6-conflicts`
 - **Frozen extension code commit:** `01a65fc0f2f4f97cd7920da7791cb99e91fe069f`
-- **Release Package:** `debait-release-01a65fc0.zip` (`521,343` bytes, POSIX `/` paths, SHA256: `720EC193D3261CD38452EDDD8E02BC770519DEE1B5C3212AA6CE4D0081CB15EA`)
+- **Release Package:** `debait-release-01a65fc0.zip` (`521,343` bytes, POSIX `/` paths, SHA256: `638138B4EA25D9429872077B90F5715A2047103C2DBBCD0818D7CD51925DD77A`)
 - **Pinned Chrome Extension ID:** `bbklheihmdpphnggkmknbjeeogkffocl` (derived from public `manifest.key`)
 - **Firebase Project:** `debait-d6d5d` (`https://debait-d6d5d.web.app/attest.html`)
 - **Live Voice:** Intentionally disabled in the release build (`ENABLE_LIVE_VOICE = false`, `VOICE_ENABLED = false`).
