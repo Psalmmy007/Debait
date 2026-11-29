@@ -1,65 +1,154 @@
 # Debait
 
-**Nutrition facts for your feed.** Debait is a Chrome Manifest V3 extension that identifies Rage, Fear, Envy and Clean headline framing, shows exact wording evidence, offers conservative neutral alternatives, and explains difficult headlines in plain English. It is not a fact-check.
+**Nutrition facts for your feed.** Debait is a Chrome Manifest V3 extension that inspects headlines on news sites, Google Search, X, and YouTube for emotionally manipulative framing (**Rage**, **Fear**, **Envy**, or **Clean**), highlights exact trigger wording, and offers calm, fact-preserving rewrites with instant one-click restore. Debait evaluates headline wording—it is not a fact-checker.
 
-## Release candidate — review required
+---
 
-Work branch: `release/hackathon-final-integration`. **PARTIAL readiness:** automated checks pass, but production cloud authentication and fresh real-hardware hybrid verification remain blockers. Voice is deliberately disabled. The owner's hackathon deadline is November 30, 2026; current official rules could not be retrieved here.
+## Release Status (Hackathon Freeze)
 
-Start with the [judge installation/testing guide](docs/release/JUDGE_TESTING_GUIDE.md), [integration report](docs/release/INTEGRATION_REPORT.md), [hybrid evidence](docs/release/HYBRID_VERIFICATION.md), [submission checklist](docs/release/SUBMISSION_CHECKLIST.md) and [internal scorecard](docs/release/FINAL_SCORECARD.md).
+- **Branch:** `integration/resolve-pr6-conflicts`
+- **Frozen extension code commit:** `01a65fc0f2f4f97cd7920da7791cb99e91fe069f`
+- **Release Package:** `debait-release-01a65fc0.zip` (`521,343` bytes, POSIX `/` paths, SHA256: `720EC193D3261CD38452EDDD8E02BC770519DEE1B5C3212AA6CE4D0081CB15EA`)
+- **Pinned Chrome Extension ID:** `bbklheihmdpphnggkmknbjeeogkffocl` (derived from public `manifest.key`)
+- **Firebase Project:** `debait-d6d5d` (`https://debait-d6d5d.web.app/attest.html`)
+- **Live Voice:** Intentionally disabled in the release build (`ENABLE_LIVE_VOICE = false`, `VOICE_ENABLED = false`).
 
-## Experience
+---
 
-- Floating orb: scan/apply accepted alternatives, restore originals, double-click settings; draggable/resizable with persisted positioning.
-- Headline tags/cards: category, score, exact evidence, source, original versus suggested wording. No safe alternative means no rewrite action or rewrite count.
-- Explain Simply: separate headline-only explanation, general definitions and missing-context notice; original stays unchanged.
-- Auto-Debait is off by default and opt-in. Only validated safe edits apply; restoration remains available.
-- Popup and nutrition-label Weekly Mind Facts distinguish real versus sample statistics and avoid invented dominant emotions. Safe share images are not fact-checks.
-- Curiosity Gap and Uncertain are educational/future concepts, not live model categories.
+## Problem & Solution
 
-## AI, security and privacy
+Modern feeds compete for clicks by wrapping ordinary events in outrage, false urgency, and status anxiety. Debait adds a calm, monochrome nutrition-label layer directly over your browser:
 
-The engine uses Firebase AI Logic for both device and cloud inference. Available Nano gets a 10-second hybrid attempt; slow/unavailable local inference can fall back to one authenticated cloud request when allowed. Local Only uses only the device path, with a longer local budget and honest errors on unsupported/slow hardware. Source labels require actual SDK response metadata, not model availability or generated JSON. Normal operation never substitutes mocks or heuristics.
+- **Inline Headline Badges:** Strictly black-and-white capsules (`Rage`, `Fear`, `Envy`, `Clean`) placed cleanly beside each headline (one badge per headline, with automatic deduplication and orphan cleanup).
+- **Ingredients Card:** Clicking any badge opens a compact monochrome popover showing the bait score ring, exact trigger words copied from the headline, an **Honest | Bait** wording toggle, image sharing, and **Debait it / Show original**.
+- **Floating Orb:** Draggable, resizable WebGL sphere with snappy click gestures:
+  - **Single click (1×):** Toggle debait / restore originals on the current page.
+  - **Double click (2×):** Open or close the floating Debait settings panel.
+- **Auto-Debait (Opt-in):** Automatically rewrites flagged bait headlines as they are scored while keeping original text restorable at any time.
+- **Weekly Mind Facts (Side Panel):** Local 7-day reading breakdown showing bait rate, daily trends, category mix, top bait sources, and a clearly labeled sample-week preview mode.
+- **Strict Fact-Preservation Guardrails:** Every rewrite passes deterministic lexical and semantic guards (`src/engine/qualityPolicy.js`) that preserve verbatim quotations, names, acronyms, numbers, amounts, dates, durations, attribution (`say`/`says`/`said`/`report`), uncertainty (`may`/`might`/`could`), negation polarity, safety warnings (`Warning:`), and factual harm/causal claims (`harming`, `causes`). Clean headlines are never rewritten.
 
-Local Only blocks cloud inference/voice and cloud cached-result exposure. Switching privacy mode cancels pending work and closes the old offscreen context. The extension processes headline text; page summarization/article-body collection was not imported. Headlines/results are cached locally, and daily category/site statistics persist locally; these are browsing-related data, not anonymous merely because local. Evaluation datasets/results remain in memory and are separate from browsing caches/statistics. Shared quota scheduling stores scalar budgets. Do not upload private browsing content for testing.
+---
 
-Cloud authentication retains Firebase App Check enforcement. Explicit unpacked development builds can use privately registered installation tokens; production rejects debug auth and currently has no trusted token issuer. Never bundle private tokens or service-account keys. See [Firebase security setup](docs/FIREBASE_AUTH.md). Existing public Firebase web configuration is not an App Check credential. No secondary-project fallback is used (`ALLOW_BACKUP_FALLBACK = false`).
+## Hybrid AI & Privacy Architecture
 
-Sensitive hosts (webmail, banking/financial portals, code hosts, cloud consoles, private workspaces, AI chats, and localhost dev tools) are excluded at manifest `exclude_matches` and content-script/service-worker boundaries (`manifest.config.js`, `src/content/sites/index.js`, `src/background/sw.js`).
+```mermaid
+flowchart LR
+  A["Webpage (Google Search, X, YouTube, News)"] --> B["Debait Content Script (src/content)"]
+  B --> C["Extension Service Worker (src/background/sw.js)<br/>Privacy · Cache · Quota · Stats"]
+  C --> D["MV3 Offscreen Engine (src/offscreen + src/engine)"]
+  D -->|Local Only or On-Device Available| E["Gemini Nano (On-Device)<br/>Chrome Built-in AI · Serial Queue"]
+  D -->|Online Hybrid Fallback| F["Firebase AI Logic / Gemini Cloud<br/>(via App Check Boundary)"]
+  F -.->|Offscreen Iframe Attestation| G["Firebase Hosting: attest.html<br/>ReCaptchaEnterpriseProvider"]
+  E --> H["Schema + Fact-Preservation Validation<br/>(contract.js + qualityPolicy.js)"]
+  F --> H
+  H --> I["Webpage UI (Badges · Cards · Orb · Mind Facts)"]
+```
 
-An App-Check-protected Firebase Cloud Function (`functions/index.js`, `functions/mintHandler.js`) for minting single-use `v1beta` ephemeral Gemini Live tokens with an atomic Firestore transactional rate limiter (`_rateLimits`, Cloud Run proxy-hop caller identity) and client-deny [`firestore.rules`](firestore.rules) / [`firebase.json`](firebase.json) is included for review only. Live voice remains gated off (`ENABLE_LIVE_VOICE = false`, `VOICE_ENABLED = false`), and `firestore.rules` / `firebase.json` must not be deployed before verifying existing live Firestore rules on `debait-d6d5d`. See [PR5 hardening report](docs/validation/PR5_HARDENING_REPORT.md).
+```text
+Webpage -> Debait content script -> extension service worker/offscreen engine
+        -> Gemini Nano OR Firebase AI Logic / Gemini Cloud (via App Check boundary)
+        -> validated results -> webpage UI
+```
 
-## Build and install
+### How Hybrid Cloud / On-Device Selection Works
+1. **Gemini Nano On-Device (`LanguageModel`):** Uses Chrome's Built-in AI API via Firebase AI Logic (`InferenceMode.PREFER_ON_DEVICE`). Because Gemini Nano processes one prompt at a time, all on-device calls are serialized through a single queue, and model download is triggered strictly from a user click (`Turn on Debait` in the popup).
+2. **Firebase AI Logic / Gemini Cloud Fallback:** When on-device Nano is unavailable, unsupported, or exceeds the hybrid timeout while online and `Local only` is OFF, the engine falls back cleanly to authenticated Gemini Cloud via Firebase AI Logic (`debait-d6d5d`). No silent mock fallback or unprotected secondary Firebase project is used (`ALLOW_BACKUP_FALLBACK = false`).
+3. **Local Only Privacy Mode:** When `Local only` is enabled:
+   - Headlines **never** leave the device and **never** mount the hosted App Check iframe or touch Firebase Hosting/reCAPTCHA/Cloud AI.
+   - Cached cloud entries are isolated and rejected in Local Only mode (`isCacheEntryValid`, `isResultAllowedInMode`).
+   - Switching to Local Only cancels in-flight cloud work and closes the previous offscreen context.
+   - Sensitive sites (webmail, banking, code hosts, cloud consoles, private workspaces, AI chats, localhost dev tools) are excluded at the manifest, content-script, and service-worker boundaries.
 
-Use Node.js 24.12+ (24.22.1 tested here) and current eligible desktop Chrome. Nano needs compatible hardware/model availability, not simply any Chrome installation; see the judge guide and current official Chrome requirements. No cloud VM/hardware success is claimed.
+### Firebase App Check & Hosted reCAPTCHA Enterprise Boundary
+- Production cloud requests enforce Firebase App Check with **zero debug tokens** and **zero service-account credentials** in the extension bundle.
+- Because Chrome MV3 extension pages (`chrome-extension://`) cannot load external reCAPTCHA scripts directly under MV3 CSP, the offscreen document lazily mounts a sandboxed iframe to `https://debait-d6d5d.web.app/attest.html` only when a cloud token is needed.
+- `attest.html` uses Firebase's official `ReCaptchaEnterpriseProvider`, restricts framing with `Content-Security-Policy: frame-ancestors chrome-extension://bbklheihmdpphnggkmknbjeeogkffocl;` and `Cache-Control: no-store`, and validates both `event.origin` and `event.source` before replying to the exact allowlisted extension origin.
+- **Security boundary note:** Hosted reCAPTCHA Enterprise + Firebase App Check provides abuse-mitigation attestation and origin/domain scoping for `debait-d6d5d`; it does **not** serve as cryptographic proof of an unmodified client extension binary.
+
+---
+
+## Chrome MV3 Architecture
+
+| Layer | Location | Responsibility |
+| --- | --- | --- |
+| Content Script & Shadow UI | `src/content/` | Site adapters, headline deduplication (`dedupeHeadlines`), monochrome tags/cards/orb/panel, in-place DOM text swapping (`swapToRewrite`/`swapToOriginal`) |
+| Service Worker | `src/background/sw.js` | Privacy/mode routing, `chrome.storage.local` score cache (`CACHE_VERSION = 6`), daily/weekly stats, quota/retry pacing, offscreen lifecycle |
+| Offscreen Document | `src/offscreen/` | Hosts Firebase AI Logic SDK execution and lazy HTTPS `attest.html` App Check bridge |
+| AI Engine & Policy | `src/engine/` | `inference.js`, `qualityPolicy.js` (`QUALITY_POLICY_VERSION = quality-classification-evidence-v5`), `contract.js`, `authPolicy.js`, `appCheckProvider.js` |
+| Popup & Side Panel | `src/popup/`, `src/sidepanel/` | Monochrome toolbar popup and Weekly Mind Facts side panel |
+| Hosted Attestation | `hosting/` | `attest.html` + `attestCore.js` deployed to `https://debait-d6d5d.web.app/attest.html` |
+| Cloud Function (Gated) | `functions/` | App-Check-enforced ephemeral Live Voice token endpoint with Firestore transactional rate limiting (voice disabled in release) |
+
+---
+
+## Judge Installation (`Load unpacked`) & Troubleshooting
+
+### Option A: Load from the Frozen Release Package
+1. Unzip `debait-release-01a65fc0.zip` into a local folder (confirm `manifest.json` is directly inside that folder).
+2. Open Chrome and navigate to `chrome://extensions`.
+3. Enable **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the extracted folder.
+5. Verify the loaded extension ID is **`bbklheihmdpphnggkmknbjeeogkffocl`**.
+6. Visit Google Search, BBC News, YouTube, or X and refresh the tab.
+
+### Option B: Build from Source
+Requires Node.js 24.12+ (tested on Node 24.x):
 
 ```bash
 npm ci
-npm test
-VITE_DEBAIT_APP_CHECK=debug npm run build:dev
+npm run build
 ```
 
-Load `dist` unpacked through `chrome://extensions`. The project owner must privately register that installation's debug token for cloud development testing. After rebuilding, reload the extension and refresh the news tab. Production uses `npm run build` and deliberately fails closed for cloud without a reviewed trusted issuer. Local Only on eligible hardware does not require cloud authentication. Do not distribute a debug-token-bearing profile as a public build.
+Then click **Load unpacked** in `chrome://extensions` and select the generated `dist/` folder.
+
+### Troubleshooting
+- **Extension shows "Cloud AI / App Check" error:** Confirm the unpacked extension ID is `bbklheihmdpphnggkmknbjeeogkffocl` (requires loading the built `dist/` / release ZIP containing `"key"` in `manifest.json`), that you are online, and that `https://debait-d6d5d.web.app/attest.html` is reachable.
+- **No badges appear on an already-open tab:** Refresh the tab after loading or reloading the extension in `chrome://extensions`.
+- **Gemini Nano ("Local only") unavailable:** On-device Nano requires desktop Chrome 138+ on supported hardware with sufficient storage/VRAM. Open the toolbar popup and click **Turn on Debait** (user gesture required by Chrome to initiate model download).
+- **Protected sites show no orb:** Webmail, banking, GitHub/GitLab, Firebase/Cloud consoles, AI chat apps, and localhost dev tools are intentionally excluded for privacy.
+
+---
+
+## Verification, Testing & Known Limitations
+
+Run the automated build, release isolation checks, and unit test suite:
 
 ```bash
 npm run build
 node scripts/check-release-build.js
 node scripts/check-evaluation-build.js production
 node scripts/check-voice-build.js
-npm run build:web
-npm run build:demo
+npm test
 ```
 
-The web prototype remains separate and unchanged. `build:demo` alone does not silently select mock AI; explicit demo engine selection is required. `npm run demo` serves a synthetic feed; `?preview` and `demo/pages.html` use **controlled UI fixtures**, not live Gemini evidence. Evaluation Lab is available only in development builds.
+### Known Limitations
+- **Wording analysis only:** Debait evaluates emotional presentation in headline text—not factual truth, journalism quality, or full article context.
+- **Conservative rewrite gate:** If a proposed rewrite would drop quoted speech, numbers, names, attribution, uncertainty, negations, safety warnings, or alter harm/causal claims, Debait keeps the original headline rather than risking factual distortion.
+- **Live Voice disabled:** Live voice transport, UI toggles, and mic capture are excluded from the production release (`ENABLE_LIVE_VOICE = false`, `VOICE_ENABLED = false`).
+- **On-device Nano hardware variance:** Gemini Nano availability and latency depend heavily on host GPU/RAM and Chrome's built-in model download state.
+- **Unit test timing sensitivity on Windows:** `tests/scoped-inference.test.js` (`budgets.device = 25` ms) can occasionally race Node's timer scheduling under heavy Windows CPU load; all other 457 unit tests pass deterministically.
 
-Browser regression scripts require externally installed Playwright/Chromium; they are not runtime extension dependencies. `scripts/check-core-experience.cjs`, `check-ui-completion.cjs`, `check-built-layout.cjs` and `check-voice-integration.cjs` use controlled fixtures/synthetic audio. `check-native-extension.cjs` attempts genuine extension loading and reports blocking policy honestly.
+---
 
-## Architecture and evidence
+## Tech Stack
 
-`src/content` → `src/background` (privacy/cache/quota/statistics) → `src/offscreen` → `src/engine` → Firebase AI Logic → device/cloud. [Engine details](docs/ENGINE.md).
+- **Extension Platform:** Chrome Manifest V3, Shadow DOM UI, CSS Custom Highlight API, WebGL Orb Shader
+- **Bundler & Fonts:** Vite 6, `@crxjs/vite-plugin`, `@fontsource-variable/inter`
+- **AI & Security:** Firebase SDK v13 (`firebase/ai`, `firebase/app-check`), Gemini Cloud & Gemini Nano (`LanguageModel`), Hosted reCAPTCHA Enterprise (`ReCaptchaEnterpriseProvider`), Firebase Hosting
+- **Testing:** Node.js built-in test runner (`node --test`), release/isolation verification scripts
 
-Existing tests cover factual preservation, privacy, source validation, cache compatibility, statistics, evaluation isolation, UI and experimental voice lifecycle. Passing fixtures do not prove semantic accuracy or real model execution. The partner reported one warm Nano headline on an earlier branch at about 88 seconds; this release must be retested. Public release and eligibility are not certified.
+---
 
-## License and contributions
+## Contributors
 
-[Apache 2.0](LICENSE). Release work preserves the repaired foundation and Chisom's UI/personalization/sharing contributions; Nano timing and cancellation improvements adapt his validation branch. Source commits and exclusions are recorded in the integration report. No source development history was overwritten.
+- **Chisom**
+- **Uket Samuel**
+- **Peace Uket**
+- **millio**
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE) (matches `package.json`).
