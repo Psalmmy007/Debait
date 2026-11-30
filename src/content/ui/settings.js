@@ -14,7 +14,7 @@ const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const SWITCHES = [
   { key: 'showTags', title: 'Show tags' },
   { key: 'autoDebait', title: 'Debait automatically', hint: 'Rewrite bait as it appears' },
-  { key: 'voice', title: 'Talk to Debait', hint: ENABLE_LIVE_VOICE ? 'Live voice call with Gemini' : VOICE_GATED_MESSAGE },
+  ...(ENABLE_LIVE_VOICE ? [{ key: 'voice', title: 'Talk to Debait', hint: 'Live voice call with Gemini' }] : []),
   { key: 'localOnly', title: 'Local only', hint: 'Keep every headline on this device' },
   { key: 'showOrb', title: 'Show the orb' },
 ];
@@ -118,6 +118,8 @@ export function createSettingsPanel(layer, { getPage, onToggle, orbCenter, onOpe
       <p class="p-note" hidden></p>`);
 
     layer.appendChild(el);
+    el.scrollTop = 0;
+    requestAnimationFrame(() => { if (el) el.scrollTop = 0; });
 
     // sit beside the orb (not under it); fall back to the screen edge if there's no room
     const c = orbCenter();
@@ -208,22 +210,24 @@ export function createSettingsPanel(layer, { getPage, onToggle, orbCenter, onOpe
   }
 
   async function onChange(e) {
-    if (e.target.dataset?.size !== undefined) {
-      await setSettings({ orbSize: Number(e.target.value) });
+    const target = e?.target;
+    if (!target) return;
+    if (target.dataset?.size !== undefined) {
+      await setSettings({ orbSize: Number(target.value) });
       return;
     }
-    if (e.target.dataset?.site !== undefined) {
+    if (target.dataset?.site !== undefined) {
       const cur = await getSettings();
       const off = new Set(cur.disabledSites);
-      if (e.target.checked) off.delete(host); else off.add(host);
+      if (target?.checked) off.delete(host); else off.add(host);
       await setSettings({ disabledSites: [...off] });
       return;
     }
-    const key = e.target.dataset?.setting;
+    const key = target.dataset?.setting;
     if (!key) return;
     if (key === 'voice') {
-      if (e.target.checked && !ENABLE_LIVE_VOICE) {
-        e.target.checked = false;
+      if (target?.checked && !ENABLE_LIVE_VOICE) {
+        if (target) target.checked = false;
         const note = el?.querySelector('.p-note');
         if (note) {
           note.hidden = false;
@@ -232,11 +236,11 @@ export function createSettingsPanel(layer, { getPage, onToggle, orbCenter, onOpe
         return;
       }
       const cur = await getSettings();
-      const blocked = e.target.checked && (cur.localOnly || (typeof navigator !== 'undefined' && navigator.onLine === false));
-      chime(e.target.checked && !blocked ? 'start' : 'end');
+      const blocked = !!target?.checked && (cur.localOnly || (typeof navigator !== 'undefined' && navigator.onLine === false));
+      chime(target?.checked && !blocked ? 'start' : 'end');
     }
-    await setSettings({ [key]: e.target.checked });
-    if (key === 'showOrb' && !e.target.checked) close();
+    await setSettings({ [key]: !!target?.checked });
+    if (key === 'showOrb' && !target?.checked) close();
   }
 
   async function summarize() {
@@ -270,7 +274,7 @@ export function createSettingsPanel(layer, { getPage, onToggle, orbCenter, onOpe
         : /OFFLINE_UNAVAILABLE/.test(err.message)
         ? 'Offline — Gemini Nano is not ready on this device to summarize.'
         : /app ?check|401|403/i.test(err.message)
-        ? 'Cloud AI is waiting for App Check approval in the Debait popup.'
+        ? 'Cloud AI is unavailable right now — use Local only with Gemini Nano.'
         : 'Could not summarize this page right now.';
       retry.textContent = 'Try again';
       retry.hidden = false;
@@ -324,7 +328,7 @@ export function createSettingsPanel(layer, { getPage, onToggle, orbCenter, onOpe
   function syncSettings(next, prev) {
     if (!el || !next) return;
     for (const input of el.querySelectorAll('[data-setting]')) {
-      input.checked = !!next[input.dataset.setting];
+      if (input && input.dataset?.setting) input.checked = !!next[input.dataset.setting];
     }
     const size = el.querySelector('[data-size]');
     if (size && next.orbSize) {

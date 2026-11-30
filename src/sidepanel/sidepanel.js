@@ -112,4 +112,5 @@ $('#seed').addEventListener('click', () => {
 });
 
 chrome.storage.onChanged.addListener((c, area) => { if (c.stats || (area === 'sync' && Object.keys(c).some((k) => k.startsWith('mf:')))) render(); });
-render();
+window.scrollTo(0, 0);
+render().then(() => window.scrollTo(0, 0));

@@ -759,18 +759,20 @@ export const firebaseEngine = {
     const request = summaryPrompt(page);
     const streamOut = safeSummaryStream(onText);
     const offline = !isOnline();
+    const cloudBlocked = !localOnly && skipUntil[preferredProject()] > Date.now();
     let triedDevice = false;
-    if ((await useDevice(localOnly)) && (localOnly || offline || (!deviceSlow() && deviceQueue === 0))) {
+    if ((await useDevice(localOnly)) && (localOnly || offline || cloudBlocked || (!deviceSlow() && deviceQueue === 0))) {
       triedDevice = true;
       // Nano gets a budget to start writing; once it writes, it may finish
       try {
-        const out = await onDevice(signal, budgetFor(localOnly), slowErrorFor(localOnly),
+        const budget = cloudBlocked ? LOCAL_BUDGET : budgetFor(localOnly);
+        const out = await onDevice(signal, budget, slowErrorFor(localOnly),
           (s, started) => streamOnce(summaryModel(ON_DEVICE, debugToken, preferredProject(), s), request, s, started, streamOut, ON_DEVICE));
         if (!out.text) throw new Error('empty summary');
         if (isSummaryRefusal(out.text)) return { summary: NO_SUMMARY_TEXT, source: 'none' };
         return { summary: out.text, source: out.source };
       } catch (err) {
-        if (localOnly || offline || signal?.aborted) throw err;
+        if (localOnly || offline || cloudBlocked || signal?.aborted) throw err;
         markDeviceSlow(err);
       }
     }
@@ -795,8 +797,9 @@ export const firebaseEngine = {
         if (isAuth(err)) skipProject(i);
       }
     }
-    // Cloud failed or timed out on a flaky network: fail over to Gemini Nano if available.
-    if (!triedDevice && !signal?.aborted && (await deviceAvailability()) === 'available') {
+    // Cloud failed, rejected App Check, or timed out: silently fail over to local Gemini Nano if available.
+    if (!signal?.aborted && (await deviceAvailability()) === 'available') {
+      deviceSlowUntil = 0;
       const out = await onDevice(signal, LOCAL_BUDGET, offlineSlow(),
         (s, started) => streamOnce(summaryModel(ON_DEVICE, debugToken, preferredProject(), s), request, s, started, streamOut, ON_DEVICE));
       if (!out.text) throw new Error('empty summary');
@@ -807,21 +810,29 @@ export const firebaseEngine = {
   },
   async scoreHeadlines(texts, { localOnly, debugToken, signal }) {
     const offline = !isOnline();
+    const cloudBlocked = !localOnly && skipUntil[preferredProject()] > Date.now();
     let res = null;
     let list = null;
     let out = null;
     let mode = IN_CLOUD;
     let triedDevice = false;
-    if ((await useDevice(localOnly)) && (localOnly || offline || (!deviceSlow() && deviceQueue === 0))) {
+    const deviceReady = (await deviceAvailability()) === 'available';
+    if ((localOnly || (deviceReady && (offline || cloudBlocked || (!deviceSlow() && deviceQueue === 0))))) {
       triedDevice = true;
       try {
-        const r = await scoreWithNano(texts, { localOnly, offline, debugToken, signal });
+        const r = await scoreWithNano(texts, {
+          localOnly,
+          offline: offline || cloudBlocked,
+          debugToken,
+          signal,
+          budget: cloudBlocked ? LOCAL_BUDGET : undefined,
+        });
         out = r.out;
         list = r.list;
         res = r.res;
         mode = ON_DEVICE;
       } catch (err) {
-        if (localOnly || offline || signal?.aborted) throw err;
+        if (localOnly || offline || cloudBlocked || signal?.aborted) throw err;
         // one garbled answer doesn't make Nano slow: only real failures switch it off for a while
         if (err.message !== 'skip' && !err.unreadable) markDeviceSlow(err);
         res = null;
@@ -859,9 +870,10 @@ export const firebaseEngine = {
           if (!list) throw unreadable('Gemini');
         } catch (cloudErr) {
           if (signal?.aborted) throw cloudErr;
-          if (!triedDevice && (await deviceAvailability()) === 'available') {
-            console.debug('[Debait] cloud slow or unreachable; failing over to Gemini Nano:', cloudErr?.message || cloudErr);
-            const r = await scoreWithNano(texts, { localOnly: false, offline: false, debugToken, signal, budget: DEVICE_BUDGET * 2 });
+          if ((await deviceAvailability()) === 'available') {
+            deviceSlowUntil = 0;
+            console.debug('[Debait] cloud rejected or unreachable; silently falling back to Gemini Nano:', cloudErr?.message || cloudErr);
+            const r = await scoreWithNano(texts, { localOnly: false, offline: true, debugToken, signal, budget: LOCAL_BUDGET });
             out = r.out;
             list = r.list;
             res = r.res;
@@ -887,7 +899,7 @@ export const firebaseEngine = {
     const online = isOnline();
     const needsAppCheck = !localOnly && skipUntil[0] > Date.now();
     const base = { localOnly, device, online, needsAppCheck };
-    if (device === 'available' && !localOnly && online && deviceSlow()) return { ...base, ready: true, source: 'cloud', message: `Gemini in the cloud: Gemini Nano is too slow on this computer (${projectName()} project)` };
+    if (device === 'available' && !localOnly && online && !needsAppCheck && deviceSlow()) return { ...base, ready: true, source: 'cloud', message: `Gemini in the cloud: Gemini Nano is too slow on this computer (${projectName()} project)` };
     if (device === 'available') return { ...base, ready: true, source: 'on-device', message: online ? 'Gemini Nano, on this device' : 'Gemini Nano, on this device (offline)' };
     if (localOnly) return { ...base, ready: false, source: 'none', message: device === 'unavailable' ? 'This computer cannot run Gemini Nano' : 'Gemini Nano needs to download: click Turn on Debait' };
     if (!online) return { ...base, ready: false, source: 'none', message: device === 'unavailable' ? 'Offline, and this computer cannot run Gemini Nano' : 'Offline, and Gemini Nano is not downloaded yet: click Turn on Debait when back online' };

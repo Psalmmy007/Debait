@@ -11,12 +11,6 @@
     <span class="pill" id="engine" data-src="none"><i></i><span>Checking…</span></span>
   </header>
 
-  <section class="card notice" id="setup" hidden>
-    <b>App Check debug token required</b>
-    <p>Add this debug token in Firebase Console (debait-d6d5d) → App Check → Apps → Manage debug tokens to enable cloud Gemini.</p>
-    <div class="token"><code id="token"></code><button class="btn" id="copyToken">Copy</button></div>
-  </section>
-
   <section class="card notice" id="problems" hidden>
     <b>Recent problems</b>
     <p id="problemList"></p>
@@ -46,7 +40,7 @@
     <label class="row site"><span>Run on <b id="host">this site</b></span><input type="checkbox" id="siteOn" checked /><span class="sw"></span></label>
     <label class="row"><span>Show tags</span><input type="checkbox" data-setting="showTags" /><span class="sw"></span></label>
     <label class="row"><span>Debait automatically<small>Rewrite bait as it appears</small></span><input type="checkbox" data-setting="autoDebait" /><span class="sw"></span></label>
-    <label class="row"><span>Talk to Debait<small>Live voice call with Gemini</small></span><input type="checkbox" data-setting="voice" /><span class="sw"></span></label>
+    <label class="row" data-voice-row hidden><span>Talk to Debait<small>Live voice call with Gemini</small></span><input type="checkbox" data-setting="voice" /><span class="sw"></span></label>
     <label class="row"><span>Local only<small>Keep every headline on this device</small></span><input type="checkbox" data-setting="localOnly" /><span class="sw"></span></label>
     <label class="row"><span>Show the orb</span><input type="checkbox" data-setting="showOrb" /><span class="sw"></span></label>
   </div>

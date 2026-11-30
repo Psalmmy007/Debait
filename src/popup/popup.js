@@ -4,7 +4,8 @@ import { ENABLE_LIVE_VOICE, VOICE_GATED_MESSAGE } from '../engine/firebaseConfig
 import { getSettings, setSettings, getRecentStats } from '../shared/storage.js';
 
 const $ = (s) => document.querySelector(s);
-const SRC_LABEL = { 'on-device': 'Gemini Nano', cloud: 'Gemini Cloud', mock: 'Heuristic — not AI', none: 'Not ready' };
+const SRC_LABEL = { 'on-device': 'Gemini Nano', cloud: 'Hybrid AI · Cloud', mock: 'Heuristic — not AI', none: 'Hybrid AI' };
+let loggedDebugToken = false;
 
 async function renderToday() {
   const [today = { total: 0, rage: 0, fear: 0, envy: 0, clean: 0 }] = (await getRecentStats(1));
@@ -25,35 +26,43 @@ async function renderEngine() {
   try {
     const res = await chrome.runtime.sendMessage({ type: MSG.STATUS });
     const s = res?.status || { source: 'none', ready: false };
-    chip.dataset.src = s.source;
-    chip.querySelector('span').textContent = SRC_LABEL[s.source] || s.source;
-    chip.title = s.message || '';
+    const effectiveSrc = s.source === 'none' && s.device === 'available' ? 'on-device' : s.source;
+    chip.dataset.src = effectiveSrc;
+    chip.querySelector('span').textContent = effectiveSrc === 'none'
+      ? (s.localOnly ? 'Local only' : s.online === false ? 'Offline' : 'Hybrid AI')
+      : (SRC_LABEL[effectiveSrc] || effectiveSrc);
+    chip.title = s.needsAppCheck ? 'Hybrid AI: using on-device Gemini Nano when available' : (s.message || '');
     // Offer the download click whenever Nano can still be downloaded, not only when the cloud is
     // missing: Chrome only downloads Gemini Nano after a user gesture, so this click is the way in.
     const needsDownload = s.device === 'downloadable' || s.device === 'downloading';
-    $('#turnOn').hidden = s.ready && !needsDownload;
-    const showSetup = Boolean(res?.debugToken && !s.localOnly && (s.needsAppCheck || s.source === 'none'));
-    $('#setup').hidden = !showSetup;
-    if (showSetup) $('#token').textContent = res.debugToken;
+    $('#turnOn').hidden = (s.ready || effectiveSrc === 'on-device') && !needsDownload;
+    // Keep the debug token in DevTools console for local testing instead of flashing a developer banner in the popup.
+    if (res?.debugToken && !loggedDebugToken) {
+      loggedDebugToken = true;
+      console.info('[Debait] App Check debug token (register in Firebase Console for local cloud testing):', res.debugToken);
+    }
   } catch {
     chip.dataset.src = 'none';
-    chip.querySelector('span').textContent = 'Not ready';
+    chip.querySelector('span').textContent = 'Hybrid AI';
   }
 }
 
 async function renderSwitches() {
   const settings = await getSettings();
   for (const input of document.querySelectorAll('[data-setting]')) {
-    const key = input.dataset.setting;
+    if (!input) continue;
+    const key = input.dataset?.setting;
+    if (!key) continue;
+    const row = input.closest('.row');
     if (key === 'voice' && !ENABLE_LIVE_VOICE) {
       input.checked = false;
-      const hint = input.closest('.row')?.querySelector('small');
-      if (hint) hint.textContent = VOICE_GATED_MESSAGE;
-      input.addEventListener('change', () => { input.checked = false; });
+      if (row) row.remove();
+      console.debug('[Debait]', VOICE_GATED_MESSAGE);
       continue;
     }
+    if (key === 'voice' && row) row.hidden = false;
     input.checked = !!settings[key];
-    input.addEventListener('change', () => setSettings({ [key]: input.checked }).then(renderEngine));
+    input.addEventListener('change', () => setSettings({ [key]: !!input?.checked }).then(renderEngine));
   }
 }
 
@@ -119,9 +128,9 @@ function countUp(el, to) {
   requestAnimationFrame(tick);
 }
 
-$('#copyToken').addEventListener('click', async () => {
+$('#copyToken')?.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText($('#token').textContent);
+    await navigator.clipboard.writeText($('#token')?.textContent || '');
     $('#copyToken').textContent = 'Copied';
   } catch { /* clipboard unavailable */ }
 });
@@ -134,18 +143,24 @@ $('#copyToken').addEventListener('click', async () => {
   if (!host) { $('.site').hidden = true; return; }
   $('#host').textContent = host;
   const s = await getSettings();
-  $('#siteOn').checked = !s.disabledSites.includes(host);
-  $('#siteOn').addEventListener('change', async () => {
-    const cur = await getSettings();
-    const off = new Set(cur.disabledSites);
-    if ($('#siteOn').checked) off.delete(host); else off.add(host);
-    await setSettings({ disabledSites: [...off] });
-  });
+  const siteOn = $('#siteOn');
+  if (siteOn) {
+    siteOn.checked = !s.disabledSites.includes(host);
+    siteOn.addEventListener('change', async () => {
+      const cur = await getSettings();
+      const off = new Set(cur.disabledSites);
+      if (siteOn?.checked) off.delete(host); else off.add(host);
+      await setSettings({ disabledSites: [...off] });
+    });
+  }
 })();
 
 (async () => {
   const { debaitErrors = [] } = await chrome.storage.local.get('debaitErrors');
-  const recent = debaitErrors.filter((e) => Date.now() - Date.parse(e.at) < 30 * 60 * 1000);
+  const recent = debaitErrors.filter((e) => (
+    Date.now() - Date.parse(e.at) < 30 * 60 * 1000
+    && !/app ?check|401|403|debug token/i.test(String(e.message || ''))
+  ));
   if (!recent.length) return;
   $('#problems').hidden = false;
   $('#problemList').textContent = recent.slice(0, 3).map((e) => `${e.where}: ${e.message.split('\n')[0]}`).join(' · ');

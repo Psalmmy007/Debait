@@ -77,14 +77,21 @@ export const engine = USE_MOCK ? mockEngine : {
         throw new Error(`OFFLINE_UNAVAILABLE: ${err?.message || err}`);
       }
     }
-    // Gemini just failed: fail honestly until the retry window instead of faking AI results
-    if (gemini === 'failing' && Date.now() < retryAt) {
+    // If Cloud recently failed, still allow immediate on-device Nano inference whenever Nano is available.
+    const stNow = await firebaseEngine.getStatus({ localOnly: false });
+    const nanoReady = stNow.device === 'available';
+    if (!nanoReady && gemini === 'failing' && Date.now() < retryAt) {
       throw new Error(`AI_UNAVAILABLE: ${lastError?.message || 'Gemini is temporarily unavailable'}`);
     }
     try {
-      const res = await withTimeout((signal) => firebaseEngine.scoreHeadlines(texts, { ...opts, signal }), gemini === 'ok' ? GEMINI_TIMEOUT : FIRST_TIMEOUT);
-      gemini = 'ok';
-      lastError = null;
+      const budget = nanoReady && (gemini === 'failing' || stNow.needsAppCheck)
+        ? deviceTimeout(2)
+        : (gemini === 'ok' ? GEMINI_TIMEOUT : FIRST_TIMEOUT);
+      const res = await withTimeout((signal) => firebaseEngine.scoreHeadlines(texts, { ...opts, signal }), budget);
+      if (res?.some((r) => r?.source === 'cloud')) {
+        gemini = 'ok';
+        lastError = null;
+      }
       return res;
     } catch (err) {
       if (!isAbort(err)) {
@@ -100,13 +107,16 @@ export const engine = USE_MOCK ? mockEngine : {
     const s = await firebaseEngine.getStatus(opts);
     const appCheckErr = gemini === 'failing' && /app ?check|401|403/i.test(lastError?.message || '');
     const needsAppCheck = !opts.localOnly && Boolean(s.needsAppCheck || appCheckErr);
+    if (s.source === 'on-device') {
+      return { ...s, ready: true, needsAppCheck };
+    }
     if (gemini === 'failing' && s.source === 'cloud') {
       return {
         ...s,
         ready: false,
         source: 'none',
         needsAppCheck,
-        message: needsAppCheck ? 'Cloud AI blocked until App Check debug token is registered' : `Gemini unavailable (${lastError?.message})`,
+        message: needsAppCheck ? 'Hybrid AI: using on-device Gemini Nano when available' : `Gemini unavailable (${lastError?.message})`,
       };
     }
     return { ...s, needsAppCheck };

@@ -1,10 +1,12 @@
 @import '../shared/tokens.css';
 
 /* Weekly Mind Facts: your week of reading, like Screen Time, in black and white. */
-body { min-height: 100vh; padding: 20px 16px 32px; }
-body > * { max-width: 420px; margin-left: auto; margin-right: auto; }
+html, body { box-sizing: border-box; overflow-x: hidden; overflow-y: auto; scroll-padding-top: 28px; }
+body { min-height: 100vh; padding: 28px 18px 36px; }
+body > * { max-width: 420px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 
-.top { padding: 4px 4px 16px; }
+.top { padding: 6px 4px 18px; }
+.top .title { line-height: 1.18; padding-top: 2px; }
 .period { margin: 4px 0 0; font-size: 14px; color: var(--label-2); }
 
 .sample-note { display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 12px; background: var(--fill); font-size: 13px; font-weight: 500; text-align: center; }

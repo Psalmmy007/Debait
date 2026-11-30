@@ -207,7 +207,7 @@ test('P1-9: Broad news/web support preserved while excluding webmail, banking, c
   }
 
   // Trusted Types and Shadow DOM CSS compatibility without weakening host CSP
-  const htmlSrc = fs.readFileSync('src/content/ui/html.js', 'utf8');
+  const htmlSrc = fs.readFileSync('src/content/ui/html.js', 'utf8').replace(/\r\n/g, '\n');
   assert.ok(htmlSrc.includes('defaultPolicy') && htmlSrc.includes('try {\n    el.innerHTML'));
   assert.ok(htmlSrc.includes('CSSStyleSheet') && !htmlSrc.includes('eval('));
 });
